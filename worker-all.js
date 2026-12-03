@@ -163,7 +163,7 @@ async function cpicRoute(env,url){try{await init(env);const id=decodeURIComponen
   return new Response(b64d(m[2]),{headers:{'content-type':m[1],'cache-control':url.searchParams.get('v')?'public, max-age=31536000, immutable':'public, max-age=120'}})}catch(e){return new Response('Error',{status:500})}}
 async function chAcc(env,me,cid){if(!(cid>0))throw'القناة غير موجودة';const r=(await q1(env,'SELECT c.owner,(SELECT 1 FROM tch_subs WHERE cid=c.id AND user_id=?2) sub FROM tchannels c WHERE c.id=?1',[cid,me.id]))[0];if(!r)throw'القناة غير موجودة';return{own:r.owner===me.id,sub:!!r.sub}}
 const MEC=new Map(),MEC_TTL=10000;
-const INV=new Set(['logout','signup','login','qpoll','ban','deluser','delme','revoke','verify','pedit','nclear','tourdone','cfgset','acset','acgen']);
+const INV=new Set(['logout','signup','login','qpoll','ban','deluser','delme','revoke','verify','pedit','aedit','nclear','tourdone','cfgset','acset','acgen']);
 async function meGet(env,sql,tok){const c=MEC.get(tok);if(c&&c.t>Date.now()-MEC_TTL)return {...c.v};
   const r=(await q1(env,sql,[tok]))[0];if(r){if(MEC.size>3000)MEC.clear();MEC.set(tok,{v:r,t:Date.now()});return {...r}}return r}
 /* ===== قسم الشهداء ===== */
@@ -527,6 +527,21 @@ return J({likes,comments,views,favs,n:{likes:await cn('likes'),comments:await cn
         const pc=r[3][0],{pic_v,...uo}=u;return J({user:{...uo,pic},own,favs:r[1],posts:r[2],pchan:pc?{id:pc.id,name:pc.name,pv:+pc.pv||0,ver:+pc.vf||0,inv:pc.inv,subs:pc.subs,sub:!!pc.sub||own}:null,followers:r[0][0].fr,following:r[0][0].fg,isf:!!r[0][0].isf});}
       case'pchset':{if(me.role==='viewer')throw'غير مسموح';const id=+b.id||0;if(id>0){const a=await chAcc(env,me,id);if(!a.own)throw'بس منشئ القناة بيقدر يعرضها بملفه'}
         await q1(env,'UPDATE users SET pch=? WHERE id=?',[id>0?id:0,me.id]);return J({ok:1});}
+      case'aedit':{need();
+        const t=clean(b.id),u=(await q1(env,'SELECT id,nick,bio,priv,username,pic_v,role FROM users WHERE id=?',[t]))[0];
+        if(!u)throw'المستخدم غير موجود';
+        if(u.role==='admin'&&t!==me.id)throw'ما بتقدر تعدّل حساب أدمن ثاني';
+        const nick=b.nick==null?u.nick:(clean(b.nick).slice(0,30)||u.nick),bio=b.bio==null?(u.bio||''):clean(b.bio).slice(0,150),priv=b.priv==null?(+u.priv||0):(b.priv?1:0),np=b.pic==null?null:okPic(b.pic);
+        let un=u.username;const nu=b.username==null?'':clean(b.username);
+        if(nu&&nu.toLowerCase()!==u.username.toLowerCase()){
+          if(u.role==='admin')throw'اسم مستخدم الإدارة ثابت';
+          if(!/^[A-Za-z0-9_]{3,24}$/.test(nu))throw'اسم المستخدم: حروف إنجليزية وأرقام و _ فقط (3-24)';
+          if(nu.toLowerCase()===ADMIN)throw'اسم المستخدم غير متاح';
+          if((await q1(env,'SELECT 1 FROM users WHERE username=? AND id!=?',[nu,t])).length)throw'اسم المستخدم مستخدم';
+          un=nu}
+        const pv=np==null?u.pic_v:(np?Date.now():0);
+        await q1(env,'UPDATE users SET nick=?,bio=?,priv=?,username=?'+(np==null?'':',pic=?')+',pic_v=? WHERE id=?',[nick,bio,priv,un,...(np==null?[]:[np]),pv||0,t]);
+        return J({ok:1,u:{id:t,nick,bio,priv,username:un,pic:pu(t,pv)}});}
       case'pedit':{if(me.role==='viewer')throw'غير مسموح';
         const nick=clean(b.nick).slice(0,30)||me.nick,bio=clean(b.bio).slice(0,150),priv=b.priv?1:0,np=b.pic==null?null:okPic(b.pic);
         let un=me.username,ua=me.uname_at||null;const nu=clean(b.username);

@@ -2,19 +2,29 @@ const FILES={"/":["<!DOCTYPE html>\n<html lang=\"ar\" dir=\"rtl\">\n<head>\n<met
 const H={'content-type':'application/json;charset=utf-8','cache-control':'no-store'};
 const CK='; Max-Age=31536000; Path=/; HttpOnly; Secure; SameSite=Lax';
 const J=(o,s=200)=>{const r=new Response(JSON.stringify(o),{status:s,headers:H});if(o&&typeof o.token==='string'&&/^[0-9a-f]{20,}$/.test(o.token))r.headers.append('set-cookie','qt='+o.token+CK);return r};
-const val=v=>v==null?{type:'null'}:typeof v==='number'?{type:'integer',value:String(Math.trunc(v))}:{type:'text',value:String(v)};
-async function db(env,stmts){
-  const r=await fetch((env.TURSO_URL||'libsql://alqaqa-a-137-md.aws-sa-east-1.turso.io').replace('libsql://','https://')+'/v2/pipeline',{method:'POST',headers:{authorization:'Bearer '+env.TURSO_TOKEN,'content-type':'application/json'},
-    body:JSON.stringify({requests:[...stmts.map(([q,a=[]])=>({type:'execute',stmt:{sql:q,args:a.map(val)}})),{type:'close'}]})});
-  const d=await r.json();if(!r.ok)throw new Error('db');
-  return d.results.slice(0,stmts.length).map(x=>{if(x.type==='error')throw new Error(x.error.message);const c=x.response.result;
-    return c.rows.map(w=>Object.fromEntries(c.cols.map((k,i)=>[k.name,w[i].value==null?null:w[i].type==='integer'?+w[i].value:w[i].value])))});
+const d1Val = v => v == null ? null : typeof v === 'number' ? Math.trunc(v) : String(v);
+async function db(env, stmts) {
+  if (!env.DB) throw new Error('D1 binding (DB) is missing in wrangler.toml');
+  if (!stmts.length) return [];
+  const prepared = stmts.map(([q, a = []]) => env.DB.prepare(q).bind(...a.map(d1Val)));
+  const res = await env.DB.batch(prepared);
+  return res.map(r => {
+    if (!r.success) throw new Error(r.error || 'D1 Error');
+    return r.results || [];
+  });
 }
-async function dbSoft(env,stmts){
-  const r=await fetch((env.TURSO_URL||'libsql://alqaqa-a-137-md.aws-sa-east-1.turso.io').replace('libsql://','https://')+'/v2/pipeline',{method:'POST',headers:{authorization:'Bearer '+env.TURSO_TOKEN,'content-type':'application/json'},
-    body:JSON.stringify({requests:[...stmts.map(([q,a=[]])=>({type:'execute',stmt:{sql:q,args:a.map(val)}})),{type:'close'}]})});
-  const d=await r.json();if(!r.ok)throw new Error('db');
-  return d.results.slice(0,stmts.length).map(x=>x.type==='error'?{err:x.error.message}:{ok:1});
+async function dbSoft(env, stmts) {
+  if (!env.DB) throw new Error('D1 binding (DB) is missing in wrangler.toml');
+  const out = [];
+  for (const [q, a = []] of stmts) {
+    try {
+      await env.DB.prepare(q).bind(...a.map(d1Val)).run();
+      out.push({ ok: 1 });
+    } catch (e) {
+      out.push({ err: e && e.message ? e.message : 'err' });
+    }
+  }
+  return out;
 }
 const pu=(id,v)=>v>0?'/pic/'+id+'?v='+v:'';
 const q1=async(env,s,a)=>(await db(env,[[s,a]]))[0];

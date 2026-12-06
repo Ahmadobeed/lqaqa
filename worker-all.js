@@ -6,14 +6,14 @@ const val=v=>v==null?{type:'null'}:typeof v==='number'?{type:'integer',value:Str
 async function db(env,stmts){
   const r=await fetch((env.TURSO_URL||'libsql://alqaqa-a-137-md.aws-sa-east-1.turso.io').replace('libsql://','https://')+'/v2/pipeline',{method:'POST',headers:{authorization:'Bearer '+env.TURSO_TOKEN,'content-type':'application/json'},
     body:JSON.stringify({requests:[...stmts.map(([q,a=[]])=>({type:'execute',stmt:{sql:q,args:a.map(val)}})),{type:'close'}]})});
-  const d=await r.json();if(!r.ok)throw new Error('db');
+  const tx=await r.text();if(!r.ok)throw new Error('db '+r.status+' '+tx.slice(0,160));const d=JSON.parse(tx);
   return d.results.slice(0,stmts.length).map(x=>{if(x.type==='error')throw new Error(x.error.message);const c=x.response.result;
     return c.rows.map(w=>Object.fromEntries(c.cols.map((k,i)=>[k.name,w[i].value==null?null:w[i].type==='integer'?+w[i].value:w[i].value])))});
 }
 async function dbSoft(env,stmts){
   const r=await fetch((env.TURSO_URL||'libsql://alqaqa-a-137-md.aws-sa-east-1.turso.io').replace('libsql://','https://')+'/v2/pipeline',{method:'POST',headers:{authorization:'Bearer '+env.TURSO_TOKEN,'content-type':'application/json'},
     body:JSON.stringify({requests:[...stmts.map(([q,a=[]])=>({type:'execute',stmt:{sql:q,args:a.map(val)}})),{type:'close'}]})});
-  const d=await r.json();if(!r.ok)throw new Error('db');
+  const tx=await r.text();if(!r.ok)throw new Error('db '+r.status+' '+tx.slice(0,160));const d=JSON.parse(tx);
   return d.results.slice(0,stmts.length).map(x=>x.type==='error'?{err:x.error.message}:{ok:1});
 }
 const pu=(id,v)=>v>0?'/pic/'+id+'?v='+v:'';

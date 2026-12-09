@@ -83,6 +83,7 @@ const MMC=new Map(),MCC=new Map();let MCB=0;
 const mcGet=k=>{const v=MCC.get(k);if(v){MCC.delete(k);MCC.set(k,v)}return v};
 const mcSet=(k,v)=>{const o=MCC.get(k);if(o){MCB-=o.length;MCC.delete(k)}MCC.set(k,v);MCB+=v.length;while(MCB>56e6&&MCC.size){const f=MCC.keys().next().value;MCB-=MCC.get(f).length;MCC.delete(f)}};
 const mcPurge=k=>{MMC.delete(k);const p=k+'|';for(const x of [...MCC.keys()])if(x.startsWith(p)){MCB-=MCC.get(x).length;MCC.delete(x)}};
+const pdx=u=>{const m=String(u||'').match(/^https?:\/\/(?:www\.)?pixeldrain\.(?:com|net|dev)\/(?:u|api\/file)\/([A-Za-z0-9_-]+)/i);return m?'https://pixeldrain.com/api/file/'+m[1]:u};
 const nurl=u=>String(u||'').trim().replace(/#.*$/,'').replace(/^(https?:\/\/[^\/?]+)/i,m=>m.toLowerCase()).replace(/\/+$/,'');
 const ntl=s=>String(s||'').toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g,'').replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/[^\p{L}\p{N}]+/gu,'');
 const BUSYK=new Set();
@@ -232,7 +233,7 @@ async function streamRoute(req,env,url){
   if(!c||c.t<Date.now()-300000){
     await init(env);
     const r=(await q1(env,"SELECT url FROM items WHERE id=? AND kind IN ('release','anashid') AND (status IS NULL OR status='approved')",[id]))[0];
-    c={u:r&&/^https?:\/\//i.test(r.url||'')?r.url:'',t:Date.now()};
+    c={u:r&&/^https?:\/\//i.test(r.url||'')?pdx(r.url):'',t:Date.now()};
     if(SRC.size>500)SRC.clear();SRC.set(id,c);
   }
   if(!c.u)return new Response('Not found',{status:404});
@@ -385,7 +386,7 @@ async function handle(req,env,ctx){
         const d=clean(b.details).slice(0,1000);if(!d)throw'اكتب تفاصيل البلاغ';
         await q1(env,'INSERT INTO reports(by_user,type,details,created) VALUES(?,?,?,?)',[me.username+' ('+me.uid+')',clean(b.type).slice(0,40),d,Date.now()]);return J({ok:1});}
       case'pub':{needP();if(!adm&&!vip&&b.kind!=='post'&&b.kind!=='image')throw'التوثيق الذهبي بيسمح بنشر المنشورات والصور فقط';
-        const k=b.kind,title=clean(b.title).slice(0,150),body=clean(b.body).slice(0,2000),u=(adm||vip)?clean(b.url):'',th=clean(b.thumb),ly=k==='anashid'?String(b.lyrics||'').replace(/\r/g,'').trim().slice(0,12000):'';
+        const k=b.kind,title=clean(b.title).slice(0,150),body=clean(b.body).slice(0,2000),u=(adm||vip)?pdx(clean(b.url)):'',th=clean(b.thumb),ly=k==='anashid'?String(b.lyrics||'').replace(/\r/g,'').trim().slice(0,12000):'';
         if(!['post','release','anashid','image','channel'].includes(k))throw'نوع غير صحيح';if(!adm&&!vip&&k==='channel')throw'غير مسموح';
         const okU=x=>x.startsWith('/media/')||/^https?:\/\//i.test(x);
         if(k==='post'&&!body)throw'اكتب نص المنشور';
@@ -402,7 +403,7 @@ async function handle(req,env,ctx){
         const ex0=await q1(env,'SELECT url,title FROM items WHERE kind=?',[k]),have=new Set(ex0.map(x=>nurl(x.url))),haveT=new Set(ex0.map(x=>ntl(x.title)).filter(Boolean)),seenT=new Set();
         const th=k==='anashid'?await adt(env):'',now=Date.now(),seen=new Set(),rows=[];let skipped=0,bad=0;
         const nm=u=>{try{return decodeURIComponent(new URL(u).pathname.split('/').filter(Boolean).pop()||'').replace(/\.[a-z0-9]{2,4}$/i,'').replace(/[_\-+]+/g,' ').replace(/\s+/g,' ').trim()}catch(e){return ''}};
-        for(const x of L){const u=clean(x&&x.url);if(!/^https?:\/\/\S+$/i.test(u)){bad++;continue}const nn=nurl(u),xt=ntl(clean(x&&x.title));if(have.has(nn)||seen.has(nn)||(xt&&(haveT.has(xt)||seenT.has(xt)))){skipped++;continue}seen.add(nn);if(xt)seenT.add(xt);
+        for(const x of L){const u=pdx(clean(x&&x.url));if(!/^https?:\/\/\S+$/i.test(u)){bad++;continue}const nn=nurl(u),xt=ntl(clean(x&&x.title));if(have.has(nn)||seen.has(nn)||(xt&&(haveT.has(xt)||seenT.has(xt)))){skipped++;continue}seen.add(nn);if(xt)seenT.add(xt);
           rows.push([(clean(x&&x.title)||nm(u)||(k==='anashid'?'نشيد ':'إصدار ')+(rows.length+1)).slice(0,150),u])}
         if(!rows.length)return J({ok:1,added:0,skipped,bad});
         const st=[];for(let i=rows.length-1;i>=0;i--)st.push(['INSERT INTO items(kind,title,body,url,thumb,created,plat,by_id,status,lyrics,cat) VALUES(?,?,?,?,?,?,?,?,?,?,?)',[k,rows[i][0],'',rows[i][1],th,now-i,null,adm?null:me.id,adm?null:'approved',null,bcat]]);
@@ -421,7 +422,7 @@ async function handle(req,env,ctx){
         const k=it.kind;let title=it.title,body=it.body,u=it.url,th=it.thumb,pl=it.plat,ly=it.lyrics||null;if(k==='anashid'&&b.lyrics!=null)ly=String(b.lyrics).replace(/\r/g,'').trim().slice(0,12000)||null;
         if(k!=='post'&&b.title!=null){title=clean(b.title).slice(0,150);if(!title)throw'اكتب العنوان'}
         if(b.body!=null&&k!=='image'){body=clean(b.body).slice(0,k==='channel'?300:2000);if(k==='post'&&!body)throw'اكتب نص المنشور';if(k==='channel'&&!body)throw'اكتب وصف القناة'}
-        const nu=clean(b.url);
+        const nu=pdx(clean(b.url));
         if(nu&&['release','anashid','channel'].includes(k)&&nu!==it.url){
           if(!/^https?:\/\//i.test(nu))throw'رابط غير صحيح';if((k==='anashid'||k==='release')&&await dupUrl(env,k,nu,id))throw'هذا الرابط مضاف من قبل';
           if(k==='channel'){pl=/whatsapp|wa\.me/i.test(nu)?'wa':'tg';const ok=pl==='tg'?/^https?:\/\/(t\.me|telegram\.me)\//i.test(nu):/^https?:\/\/(chat\.whatsapp\.com|whatsapp\.com\/channel|wa\.me)\//i.test(nu);if(!ok)throw'رابط القناة غير صحيح'}
